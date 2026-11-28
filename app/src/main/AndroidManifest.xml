@@ -11,12 +11,19 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Missed calls tab + missed-call notification, one-tap call back -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- only for the "Clear missed calls" button -->
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Note: NO internet permission. Messages never leave the phone. -->
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <!-- UPI Voice: instant bank-SMS link, open its app and QR screen -->
+    <queries>
+        <package android:name="com.shivarghya.upivoice" />
+    </queries>
 
     <application
         android:allowBackup="false"

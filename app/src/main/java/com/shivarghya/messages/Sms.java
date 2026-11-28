@@ -212,4 +212,50 @@ final class Sms {
             return false;
         }
     }
+
+    // ---- Clear buttons (only possible as the default SMS app) ----
+
+    /** Deletes all SMS, or only those older than {@code before} (ms) if before > 0. Returns how many. */
+    static int clearAll(Context c, long before) {
+        if (!isDefault(c)) return -1;
+        try {
+            return before > 0
+                    ? c.getContentResolver().delete(Telephony.Sms.CONTENT_URI, Telephony.Sms.DATE + " < ?",
+                            new String[]{String.valueOf(before)})
+                    : c.getContentResolver().delete(Telephony.Sms.CONTENT_URI, null, null);
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** Deletes bank messages (all, or older than {@code before} if > 0). Returns how many. */
+    static int clearBank(Context c, long before) {
+        if (!isDefault(c)) return -1;
+        List<Long> ids = new ArrayList<>();
+        String sel = before > 0 ? Telephony.Sms.DATE + " < " + before : null;
+        try (Cursor cur = c.getContentResolver().query(Telephony.Sms.CONTENT_URI,
+                new String[]{Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY}, sel, null, null)) {
+            if (cur != null) {
+                while (cur.moveToNext()) {
+                    if (Bank.isBank(cur.getString(1), cur.getString(2))) ids.add(cur.getLong(0));
+                }
+            }
+        } catch (RuntimeException e) {
+            return 0;
+        }
+        int done = 0;
+        for (int i = 0; i < ids.size(); i += 300) {
+            StringBuilder in = new StringBuilder();
+            for (int j = i; j < Math.min(ids.size(), i + 300); j++) {
+                if (in.length() > 0) in.append(',');
+                in.append(ids.get(j));
+            }
+            try {
+                done += c.getContentResolver().delete(Telephony.Sms.CONTENT_URI,
+                        Telephony.Sms._ID + " IN (" + in + ")", null);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return done;
+    }
 }

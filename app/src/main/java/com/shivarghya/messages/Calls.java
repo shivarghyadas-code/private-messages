@@ -92,4 +92,14 @@ final class Calls {
         if (System.currentTimeMillis() - latest.date > 5 * 60_000L) return;   // old call, not this ring
         Notif.missedCall(c, latest.number, latest.date);
     }
+
+    /** "Clear missed calls" button. Needs WRITE_CALL_LOG. Returns how many, or -1 if not allowed. */
+    static int clearMissed(Context c) {
+        if (c.checkSelfPermission(Manifest.permission.WRITE_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return -1;
+        try {
+            return c.getContentResolver().delete(CallLog.Calls.CONTENT_URI, MISSED, null);
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
 }

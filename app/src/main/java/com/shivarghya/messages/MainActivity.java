@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Button[] tabs = new Button[3];
-    private LinearLayout banner;
+    private LinearLayout banner, voiceRow;
     private TextView header, empty;
     private ListView list;
     private List<Object> rows = new ArrayList<>();
@@ -81,6 +81,10 @@ public class MainActivity extends Activity {
         Button nu = Ui.button(this, "＋  New", Ui.BLUE, Ui.WHITE);
         nu.setOnClickListener(v -> startActivity(new Intent(this, ConversationActivity.class)));
         bar.addView(nu);
+        Button clear = Ui.button(this, "🗑", Ui.WHITE, Ui.DARK);
+        clear.setTextSize(20);
+        clear.setOnClickListener(v -> clearMenu());
+        bar.addView(clear);
         Button more = Ui.button(this, "⋮", Ui.WHITE, Ui.DARK);
         more.setTextSize(24);
         more.setOnClickListener(v -> showMenu());
@@ -106,6 +110,23 @@ public class MainActivity extends Activity {
             tabs[i] = b;
         }
         root.addView(tabRow);
+
+        // Bank tab: link to UPI Voice
+        voiceRow = new LinearLayout(this);
+        voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+        voiceRow.setPadding(dp(14), dp(6), dp(14), 0);
+        Button openVoice = Ui.button(this, "🔊  UPI Voice", Ui.GREEN, Ui.WHITE);
+        openVoice.setOnClickListener(v -> launch(Voice.openApp(this)));
+        Button openQr = Ui.button(this, "▦  Show UPI QR", Ui.LIGHT, Ui.BLUE);
+        openQr.setOnClickListener(v -> launch(Voice.openQr()));
+        LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        vl.setMargins(dp(4), 0, dp(4), 0);
+        voiceRow.addView(openVoice, vl);
+        LinearLayout.LayoutParams vl2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        vl2.setMargins(dp(4), 0, dp(4), 0);
+        voiceRow.addView(openQr, vl2);
+        voiceRow.setVisibility(View.GONE);
+        root.addView(voiceRow);
 
         header = Ui.text(this, "", 16, Ui.DARK);
         header.setPadding(dp(18), dp(8), dp(18), dp(6));
@@ -196,7 +217,75 @@ public class MainActivity extends Activity {
         adapter.notifyDataSetChanged();
         empty.setText("Loading…");
         header.setVisibility(View.GONE);
+        voiceRow.setVisibility(View.GONE);
         load();
+    }
+
+    private void launch(Intent i) {
+        try {
+            if (i == null) throw new IllegalStateException();
+            startActivity(i);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "UPI Voice is not installed (or needs updating)", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------------------------------------------------------------- Clear button
+
+    private static final long MONTH = 30L * 24 * 3600_000L;
+
+    private void clearMenu() {
+        if (tab == TAB_CALLS) {
+            confirmClear("Clear the missed calls list?", () -> Calls.clearMissed(getApplicationContext()), true);
+            return;
+        }
+        if (!Sms.isDefault(this)) {
+            new AlertDialog.Builder(this)
+                    .setMessage("Clearing messages works only when Private Messages is the main SMS app.")
+                    .setPositiveButton("Set as main SMS app", (d, w) -> askDefault())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        final boolean bank = tab == TAB_BANK;
+        String what = bank ? "bank messages" : "messages";
+        String[] items = {"Clear " + what + " older than 1 month", "Clear ALL " + what};
+        new AlertDialog.Builder(this)
+                .setTitle("Clear " + what)
+                .setItems(items, (d, w) -> {
+                    final long before = w == 0 ? System.currentTimeMillis() - MONTH : 0;
+                    String q = (w == 0 ? "Delete " + what + " older than 1 month?" : "Delete ALL " + what + "?")
+                            + "\n\nThis cannot be undone.";
+                    confirmClear(q, () -> bank ? Sms.clearBank(getApplicationContext(), before)
+                            : Sms.clearAll(getApplicationContext(), before), false);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private interface Clearer {
+        int run();
+    }
+
+    private void confirmClear(String question, Clearer job, boolean calls) {
+        new AlertDialog.Builder(this)
+                .setMessage(question)
+                .setPositiveButton("Clear", (d, w) -> {
+                    if (calls && checkSelfPermission(Manifest.permission.WRITE_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.WRITE_CALL_LOG}, REQ_PERMS);
+                        Toast.makeText(this, "Allow call logs, then tap 🗑 again", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    io.execute(() -> {
+                        int n = job.run();
+                        main.post(() -> {
+                            Toast.makeText(this, n < 0 ? "Not allowed" : n + " cleared", Toast.LENGTH_SHORT).show();
+                            load();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void styleTabs() {
@@ -252,7 +341,11 @@ public class MainActivity extends Activity {
                                 else if (m.info.debit()) out += m.info.paise;
                             }
                         }
-                        r.header = "Today:  received " + Bank.rupees(in)
+                        r.header = (Voice.installed(app)
+                                ? "🔊 Linked to UPI Voice: bank payments are spoken the moment the SMS arrives.\n"
+                                : "UPI Voice is not installed, so payments are not spoken.\n")
+                                + "Bank SMS need only mobile signal, no internet.\n\n"
+                                + "Today:  received " + Bank.rupees(in)
                                 + (nIn > 0 ? "  (" + nIn + (nIn == 1 ? " payment)" : " payments)") : "")
                                 + (out > 0 ? "\nToday:  debited " + Bank.rupees(out) : "");
                         r.empty = "No bank messages found.";
@@ -277,6 +370,7 @@ public class MainActivity extends Activity {
                 empty.setText(r.empty);
                 header.setText(r.header);
                 header.setVisibility(r.header.isEmpty() ? View.GONE : View.VISIBLE);
+                voiceRow.setVisibility(t == TAB_BANK && Voice.installed(MainActivity.this) ? View.VISIBLE : View.GONE);
                 updateTabLabels(r.unread, r.missed);
             });
         });
@@ -525,6 +619,7 @@ public class MainActivity extends Activity {
         p.add(Manifest.permission.RECEIVE_SMS);
         p.add(Manifest.permission.READ_CONTACTS);
         p.add(Manifest.permission.READ_CALL_LOG);
+        p.add(Manifest.permission.WRITE_CALL_LOG);
         p.add(Manifest.permission.READ_PHONE_STATE);
         p.add(Manifest.permission.CALL_PHONE);
         if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
@@ -628,14 +723,16 @@ public class MainActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Set as main SMS app", "App settings (permissions, notifications)", "Poco / MIUI tips", "About"};
+        String[] items = {"Set as main SMS app", "Open UPI Voice", "Show UPI QR", "App settings (permissions, notifications)", "Poco / MIUI tips", "About"};
         new AlertDialog.Builder(this)
                 .setItems(items, (d, w) -> {
                     if (w == 0) {
                         if (Sms.isDefault(this)) Toast.makeText(this, "Already the main SMS app ✓", Toast.LENGTH_SHORT).show();
                         else askDefault();
-                    } else if (w == 1) openAppSettings();
-                    else if (w == 2) showMiuiTips();
+                    } else if (w == 1) launch(Voice.openApp(this));
+                    else if (w == 2) launch(Voice.openQr());
+                    else if (w == 3) openAppSettings();
+                    else if (w == 4) showMiuiTips();
                     else showAbout();
                 })
                 .show();
@@ -648,7 +745,8 @@ public class MainActivity extends Activity {
                         + "1. Settings → Apps → Manage apps → Private Messages → Autostart: ON\n"
                         + "2. Same screen → Battery saver → No restrictions\n"
                         + "3. Same screen → Notifications → allow, and turn on Lock screen and Floating notifications\n"
-                        + "4. Open Recent apps, pull Private Messages down a little and tap the lock icon")
+                        + "4. Open Recent apps, pull Private Messages down a little and tap the lock icon\n\n"
+                        + "Do the same for UPI Voice, so it can speak the moment a bank SMS arrives.")
                 .setPositiveButton("Open app settings", (d, w) -> openAppSettings())
                 .setNegativeButton("OK", null)
                 .show();

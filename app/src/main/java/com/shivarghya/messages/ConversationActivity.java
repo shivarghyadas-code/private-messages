@@ -99,6 +99,10 @@ public class ConversationActivity extends Activity {
         names.addView(title);
         names.addView(subtitle);
         bar.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button clearBtn = Ui.button(this, "🗑", Ui.WHITE, Ui.DARK);
+        clearBtn.setTextSize(20);
+        clearBtn.setOnClickListener(v -> clearChat());
+        bar.addView(clearBtn);
         callBtn = Ui.button(this, "📞  Call", Ui.GREEN, Ui.WHITE);
         callBtn.setOnClickListener(v -> call());
         callBtn.setVisibility(View.GONE);
@@ -392,6 +396,29 @@ public class ConversationActivity extends Activity {
         });
         new AlertDialog.Builder(this)
                 .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                .show();
+    }
+
+    private void clearChat() {
+        if (thread <= 0 || msgs.isEmpty()) {
+            Toast.makeText(this, "Nothing to clear", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!Sms.isDefault(this)) {
+            Toast.makeText(this, "Clearing works only when this is the main SMS app.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final long t = thread;
+        new AlertDialog.Builder(this)
+                .setMessage("Clear all messages in this chat?\n\nThis cannot be undone.")
+                .setPositiveButton("Clear", (d, w) -> {
+                    final Context app = getApplicationContext();
+                    io.execute(() -> {
+                        Sms.deleteThread(app, t);
+                        main.post(this::finish);
+                    });
+                })
+                .setNegativeButton("Cancel", null)
                 .show();
     }
 
