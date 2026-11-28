@@ -74,9 +74,14 @@ final class Bank {
     // ---- OTP ----
 
     private static final Pattern OTP_WORD = Pattern.compile(
-            "\\b(otp|one[ -]?time[ -]?password|verification code|security code|passcode|auth(?:entication)? code)\\b", CI);
-    /** 4–8 digits standing alone (not part of an amount, date, time, account or reference number). */
-    private static final Pattern OTP_NUM = Pattern.compile("(?<![\\w.,/:\\-])(\\d{4,8})(?![\\w,/:\\-]|\\.\\d)");
+            "\\b(otp|one[ -]?time[ -]?password|verification code|security code|passcode|auth(?:entication)? code"
+                    + "|login code|(?<!pin |promo |coupon |postal |referral |zip |gift )code)\\b", CI);
+    /**
+     * The code: 4–8 digits standing alone, "123-456" / "123 456" (WhatsApp, Telegram), or "G-123456" (Google).
+     * Not part of an amount, date, time, account or reference number.
+     */
+    private static final Pattern OTP_NUM = Pattern.compile(
+            "(?:(?<=\\b[A-Za-z]-)|(?<![\\w.,/:\\-]))(\\d{3}[- ]\\d{3}|\\d{4,8})(?![\\w,/:\\-]|\\.\\d)");
 
     static String otp(String body) {
         if (body == null) return null;
@@ -86,8 +91,9 @@ final class Bank {
         String before = null;
         while (n.find()) {
             if (isMoney(body, n.start())) continue;
-            if (n.start() >= w.end()) return n.group(1);   // the code right after the word "OTP"
-            before = n.group(1);
+            String code = n.group(1).replace("-", "").replace(" ", "");
+            if (n.start() >= w.end()) return code;   // the code right after the word "OTP"
+            before = code;
         }
         return before;
     }

@@ -258,4 +258,28 @@ final class Sms {
         }
         return done;
     }
+
+    /** OTPs from SMS received since {@code from} (for the OTP tab). */
+    static List<OtpStore.Otp> recentOtps(Context c, long from) {
+        List<OtpStore.Otp> out = new ArrayList<>();
+        try (Cursor cur = c.getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
+                new String[]{Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE},
+                Telephony.Sms.DATE + " >= ?", new String[]{String.valueOf(from)}, Telephony.Sms.DEFAULT_SORT_ORDER)) {
+            if (cur == null) return out;
+            while (cur.moveToNext()) {
+                String body = cur.getString(1);
+                String code = Bank.otp(body);
+                if (code == null) continue;
+                OtpStore.Otp o = new OtpStore.Otp();
+                o.code = code;
+                o.app = Contacts.name(c, cur.getString(0));
+                o.text = body;
+                o.time = cur.getLong(2);
+                o.sms = true;
+                out.add(o);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
 }

@@ -7,6 +7,7 @@ It can be set as the phone's **main SMS app**.
 - **Bank** – only bank messages; credits in green (+₹500), debits in red, today's total received
 - **Missed calls** – one tap to call back or send an SMS; a notification for every missed call
 - OTP shown in the notification with a **Copy OTP** button (hidden on the lock screen)
+- **OTP tab**: OTP codes from SMS **and from other apps' notifications** (WhatsApp, Google, Amazon, bank apps…), big and with a Copy button. Needs notification access; OTPs stay on the phone for 24 hours only
 - Big text, no internet permission, no ads, no tracking, no libraries
 - Links in SMS are not clickable (protects from fraud links)
 - **Directly linked to [UPI Voice](https://github.com/shivarghyadas-code/upi-voice)**: the moment a bank SMS is saved, UPI Voice is told and speaks the amount (needs UPI Voice v17+). Bank tab has buttons to open UPI Voice and its QR screen.

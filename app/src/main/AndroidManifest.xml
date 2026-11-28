@@ -23,6 +23,11 @@
     <!-- UPI Voice: instant bank-SMS link, open its app and QR screen -->
     <queries>
         <package android:name="com.shivarghya.upivoice" />
+        <!-- to show the app name (WhatsApp, Amazon…) next to an OTP caught from its notification -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -120,6 +125,17 @@
                 <action android:name="android.intent.action.PHONE_STATE" />
             </intent-filter>
         </receiver>
+
+        <!-- OTP tab: picks OTP codes out of other apps' notifications (only if the user allows it) -->
+        <service
+            android:name=".OtpListener"
+            android:exported="true"
+            android:label="Private Messages – OTPs from apps"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <receiver android:name=".SmsStatusReceiver" android:exported="false" />
         <receiver android:name=".NotifActionReceiver" android:exported="false" />

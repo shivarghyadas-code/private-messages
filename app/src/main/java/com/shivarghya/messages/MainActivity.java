@@ -40,13 +40,14 @@ import java.util.concurrent.Executors;
 /** Home screen: three tabs — Messages, Bank, Missed calls. */
 public class MainActivity extends Activity {
 
-    static final int TAB_ALL = 0, TAB_BANK = 1, TAB_CALLS = 2;
+    static final int TAB_ALL = 0, TAB_BANK = 1, TAB_OTP = 2, TAB_CALLS = 3;
     private static final int REQ_PERMS = 1, REQ_DEFAULT = 2;
 
     private int tab = TAB_ALL;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Button[] tabs = new Button[3];
+    private final Button[] tabs = new Button[4];
+    private Button otpAccess;
     private LinearLayout banner, voiceRow;
     private TextView header, empty;
     private ListView list;
@@ -99,13 +100,15 @@ public class MainActivity extends Activity {
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(dp(10), dp(10), dp(10), dp(4));
-        String[] names = {"Messages", "Bank", "Missed calls"};
-        for (int i = 0; i < 3; i++) {
+        String[] names = {"Messages", "Bank", "OTP", "Missed"};
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             Button b = Ui.button(this, names[i], Ui.WHITE, Ui.DARK);
             b.setOnClickListener(v -> selectTab(idx));
+            b.setTextSize(15);
+            b.setPadding(dp(4), 0, dp(4), 0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
-            lp.setMargins(dp(4), 0, dp(4), 0);
+            lp.setMargins(dp(3), 0, dp(3), 0);
             tabRow.addView(b, lp);
             tabs[i] = b;
         }
@@ -127,6 +130,14 @@ public class MainActivity extends Activity {
         voiceRow.addView(openQr, vl2);
         voiceRow.setVisibility(View.GONE);
         root.addView(voiceRow);
+
+        // OTP tab: ask for notification access (needed for OTPs from WhatsApp, Google, Amazon, bank apps…)
+        otpAccess = Ui.button(this, "Allow OTPs from other apps", Ui.ORANGE, Ui.WHITE);
+        otpAccess.setOnClickListener(v -> askNotificationAccess());
+        LinearLayout.LayoutParams oal = new LinearLayout.LayoutParams(-1, dp(48));
+        oal.setMargins(dp(16), dp(8), dp(16), 0);
+        otpAccess.setVisibility(View.GONE);
+        root.addView(otpAccess, oal);
 
         header = Ui.text(this, "", 16, Ui.DARK);
         header.setPadding(dp(18), dp(8), dp(18), dp(6));
@@ -177,6 +188,10 @@ public class MainActivity extends Activity {
         renderBanner();
         if (tab == TAB_CALLS) Notif.cancelCalls(this);
         load();
+        OtpStore.listener = () -> {
+            main.removeCallbacks(reload);
+            main.postDelayed(reload, 200);
+        };
         observer = new ContentObserver(main) {
             @Override
             public void onChange(boolean selfChange) {
@@ -198,6 +213,7 @@ public class MainActivity extends Activity {
         super.onPause();
         if (observer != null) getContentResolver().unregisterContentObserver(observer);
         observer = null;
+        OtpStore.listener = null;
         main.removeCallbacks(reload);
     }
 
@@ -218,7 +234,26 @@ public class MainActivity extends Activity {
         empty.setText("Loading…");
         header.setVisibility(View.GONE);
         voiceRow.setVisibility(View.GONE);
+        otpAccess.setVisibility(View.GONE);
         load();
+    }
+
+    private void askNotificationAccess() {
+        new AlertDialog.Builder(this)
+                .setTitle("OTPs from other apps")
+                .setMessage("On the next screen, turn ON “Private Messages”.\n\n"
+                        + "It only picks out OTP codes from notifications (WhatsApp, Google, Amazon, bank apps). "
+                        + "They stay on this phone for 24 hours and are never sent anywhere — this app has no internet access.\n\n"
+                        + "If the switch is grey: App info → ⋮ (top right) → Allow restricted settings, then try again.")
+                .setPositiveButton("Open", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    } catch (RuntimeException e) {
+                        openAppSettings();
+                    }
+                })
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     private void launch(Intent i) {
@@ -237,6 +272,11 @@ public class MainActivity extends Activity {
     private void clearMenu() {
         if (tab == TAB_CALLS) {
             confirmClear("Clear the missed calls list?", () -> Calls.clearMissed(getApplicationContext()), true);
+            return;
+        }
+        if (tab == TAB_OTP) {
+            confirmClear("Clear the OTP list?\n\n(The SMS themselves stay in Messages.)",
+                    () -> OtpStore.clear(getApplicationContext()), false);
             return;
         }
         if (!Sms.isDefault(this)) {
@@ -289,7 +329,7 @@ public class MainActivity extends Activity {
     }
 
     private void styleTabs() {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean on = i == tab;
             tabs[i].setBackground(Ui.ripple(on ? Ui.BLUE : Ui.WHITE, dp(24)));
             tabs[i].setTextColor(on ? Ui.WHITE : Ui.DARK);
@@ -298,7 +338,7 @@ public class MainActivity extends Activity {
 
     private void updateTabLabels(int unread, int missed) {
         tabs[0].setText(unread > 0 ? "Messages (" + unread + ")" : "Messages");
-        tabs[2].setText(missed > 0 ? "Missed (" + missed + ")" : "Missed calls");
+        tabs[3].setText(missed > 0 ? "Missed (" + missed + ")" : "Missed");
     }
 
     private static final class Result {
@@ -350,6 +390,16 @@ public class MainActivity extends Activity {
                                 + (out > 0 ? "\nToday:  debited " + Bank.rupees(out) : "");
                         r.empty = "No bank messages found.";
                     }
+                } else if (t == TAB_OTP) {
+                    long from = Math.max(System.currentTimeMillis() - OtpStore.KEEP_MS, OtpStore.clearedAt(app));
+                    List<OtpStore.Otp> all = new ArrayList<>(OtpStore.load(app));
+                    if (sms) all.addAll(Sms.recentOtps(app, from));
+                    all.sort((x, y) -> Long.compare(y.time, x.time));
+                    r.rows.addAll(all);
+                    r.header = OtpListener.enabled(app)
+                            ? "OTPs from SMS and from other apps (last 24 hours). Tap one to copy it.\nNever tell an OTP to anyone who calls you."
+                            : "OTPs from SMS (last 24 hours). Tap one to copy it.\nTo also get OTPs from WhatsApp, Google, Amazon, bank apps, tap the orange button.";
+                    r.empty = "No OTPs in the last 24 hours.";
                 } else {
                     if (!Calls.canRead(app)) r.empty = "Allow call-log permission to see missed calls.";
                     else {
@@ -371,6 +421,7 @@ public class MainActivity extends Activity {
                 header.setText(r.header);
                 header.setVisibility(r.header.isEmpty() ? View.GONE : View.VISIBLE);
                 voiceRow.setVisibility(t == TAB_BANK && Voice.installed(MainActivity.this) ? View.VISIBLE : View.GONE);
+                otpAccess.setVisibility(t == TAB_OTP && !OtpListener.enabled(MainActivity.this) ? View.VISIBLE : View.GONE);
                 updateTabLabels(r.unread, r.missed);
             });
         });
@@ -382,12 +433,12 @@ public class MainActivity extends Activity {
         @Override public int getCount() { return rows.size(); }
         @Override public Object getItem(int i) { return rows.get(i); }
         @Override public long getItemId(int i) { return i; }
-        @Override public int getViewTypeCount() { return 3; }
+        @Override public int getViewTypeCount() { return 4; }
 
         @Override
         public int getItemViewType(int i) {
             Object o = rows.get(i);
-            return o instanceof Sms.Conv ? 0 : o instanceof Sms.Msg ? 1 : 2;
+            return o instanceof Sms.Conv ? 0 : o instanceof Sms.Msg ? 1 : o instanceof OtpStore.Otp ? 3 : 2;
         }
 
         @Override
@@ -395,6 +446,7 @@ public class MainActivity extends Activity {
             Object o = rows.get(i);
             if (o instanceof Sms.Conv) return convRow((Sms.Conv) o);
             if (o instanceof Sms.Msg) return bankRow((Sms.Msg) o);
+            if (o instanceof OtpStore.Otp) return otpRow((OtpStore.Otp) o);
             return callRow((Calls.Call) o);
         }
     }
@@ -477,6 +529,46 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    private View otpRow(OtpStore.Otp o) {
+        LinearLayout row = rowBase();
+        LinearLayout mid = middle(row);
+        ((LinearLayout.LayoutParams) mid.getLayoutParams()).setMargins(0, 0, 0, 0);
+        TextView code = Ui.bold(this, spaced(o.code), 28, Ui.ORANGE);
+        code.setLetterSpacing(0.08f);
+        mid.addView(code);
+        mid.addView(Ui.bold(this, (o.sms ? "SMS · " : "") + o.app + "  ·  " + Ui.full(o.time), 14, Ui.DARK));
+        TextView t = Ui.text(this, o.text.replace('\n', ' '), 14, Ui.GREY);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        mid.addView(t);
+        Button copy = Ui.button(this, "Copy", Ui.BLUE, Ui.WHITE);
+        copy.setFocusable(false);
+        copy.setOnClickListener(v -> copyOtp(o.code));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        lp.setMargins(dp(8), 0, 0, 0);
+        row.addView(copy, lp);
+        return row;
+    }
+
+    /** "482913" → "482 913" so it is easy to read out / type. */
+    private static String spaced(String code) {
+        if (code.length() == 6) return code.substring(0, 3) + " " + code.substring(3);
+        if (code.length() == 8) return code.substring(0, 4) + " " + code.substring(4);
+        return code;
+    }
+
+    private void copyOtp(String code) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm != null) {
+            ClipData clip = ClipData.newPlainText("OTP", code);
+            android.os.PersistableBundle ex = new android.os.PersistableBundle();
+            ex.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            clip.getDescription().setExtras(ex);
+            cm.setPrimaryClip(clip);
+        }
+        Toast.makeText(this, "OTP " + code + " copied", Toast.LENGTH_SHORT).show();
+    }
+
     private View callRow(Calls.Call k) {
         LinearLayout row = rowBase();
         row.addView(Ui.avatar(this, k.name, false));
@@ -508,6 +600,7 @@ public class MainActivity extends Activity {
     private void onRowClick(Object o) {
         if (o instanceof Sms.Conv) openChat(((Sms.Conv) o).id, ((Sms.Conv) o).address);
         else if (o instanceof Sms.Msg) openChat(((Sms.Msg) o).thread, ((Sms.Msg) o).address);
+        else if (o instanceof OtpStore.Otp) copyOtp(((OtpStore.Otp) o).code);
         else if (o instanceof Calls.Call && Contacts.looksLikePhone(((Calls.Call) o).number)) call(((Calls.Call) o).number);
     }
 
@@ -528,6 +621,13 @@ public class MainActivity extends Activity {
             items.add("Copy message"); acts.add(() -> copy(m.body));
             items.add("Open conversation"); acts.add(() -> openChat(m.thread, m.address));
             choose(m.name, items, acts);
+        } else if (o instanceof OtpStore.Otp) {
+            OtpStore.Otp p = (OtpStore.Otp) o;
+            List<String> items = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            items.add("Copy OTP " + p.code); acts.add(() -> copyOtp(p.code));
+            items.add("Copy whole message"); acts.add(() -> copy(p.text));
+            choose(p.app, items, acts);
         } else if (o instanceof Calls.Call) {
             Calls.Call k = (Calls.Call) o;
             if (!Contacts.looksLikePhone(k.number)) return;
