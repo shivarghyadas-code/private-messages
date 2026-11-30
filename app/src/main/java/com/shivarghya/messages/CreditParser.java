@@ -19,7 +19,8 @@ final class CreditParser {
 
     /** At least one of these must appear. */
     private static final Pattern CREDIT = Pattern.compile(
-            "received|credited|credit of|deposited|paid you|sent you|added to your|money added|you got", F);
+            "received|credited|credit of|credit by|credit for|has a credit|deposited|paid you|sent you|added to your"
+                    + "|money added|you got", F);
 
     /** Money going OUT (e.g. sender-side SMS "debited ... credited to X"). */
     private static final Pattern DEBIT = Pattern.compile(
@@ -50,9 +51,22 @@ final class CreditParser {
     private static final Pattern CREDITED_BY = Pattern.compile(
             "credited\\s+(?:by|with|for)\\s*:?\\s*" + NUM, F);
 
+    /**
+     * Safety footers banks add to every SMS ("Never share your OTP/PIN", "If not u? call 1800…").
+     * They are not about this payment, so they must not decide anything (SBI adds them to credits).
+     */
+    private static final Pattern WARNING = Pattern.compile(
+            "(?:never|do not|don't|dont|do n't|not to|pls do not|please do not|pls don't|please don't)\\s+"
+                    + "(?:ever\\s+)?(?:share|disclose|tell|give)[^.\\n]*"
+                    + "|if not (?:done )?(?:by )?(?:you|u)\\b[^.\\n]*", F);
+
+    static String stripWarnings(String raw) {
+        return raw == null ? "" : WARNING.matcher(raw).replaceAll(" ");
+    }
+
     static long parse(String raw) {
         if (raw == null || raw.isEmpty()) return -1;
-        String t = clean(raw);
+        String t = stripWarnings(clean(raw));
         if (!CREDIT.matcher(t).find()) return -1;
         if (DEBIT.matcher(t).find()) return -1;
         if (IGNORE.matcher(t).find()) return -1;
@@ -83,7 +97,7 @@ final class CreditParser {
     static String classify(String raw) {
         if (raw == null) return "NONE";
         if (parse(raw) > 0) return "CREDIT";
-        String t = clean(raw);
+        String t = stripWarnings(clean(raw));
         if (MONEY_OUT.matcher(t).find()) return "DEBIT";
         boolean money = amountOnly(t) > 0;
         if (money && IGNORE.matcher(t).find()) return "IGNORED";

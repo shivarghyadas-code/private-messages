@@ -17,7 +17,7 @@ final class Bank {
 
     /** Bank names as they appear in Indian SMS sender IDs (VM-SBIUPI, AD-PNBSMS, JD-HDFCBK …). */
     private static final Pattern BANK_HEADER = Pattern.compile(
-            "SBI|PNB|HDFC|ICICI|AXIS|KOTAK|KMB|BOB|BARODA|BOI|BOIIND|UNIONB|UBOI|CANBNK|CANARA|CNRB|IDBI"
+            "SBI|YONO|PNB|HDFC|ICICI|AXIS|KOTAK|KMB|BOB|BARODA|BOI|BOIIND|UNIONB|UBOI|CANBNK|CANARA|CNRB|IDBI"
                     + "|YESBNK|YESBK|INDUS|IDFC|UCO|CBOI|CENTBK|IOB|INDBNK|INDIAN|PSB|BANDHN|FEDBNK|RBL"
                     + "|AUBANK|DBS|SCBANK|CITI|HSBC|PYTMBK|PAYTMB|AIRBNK|FINOBK|IPPB|JKB|KVB|CUB|TMB"
                     + "|SIB|DCB|EQUITAS|UJJIVN|ESAF|BHIM|NPCI|UPI|BANK|BNK|BK$", CI);
@@ -83,8 +83,9 @@ final class Bank {
     private static final Pattern OTP_NUM = Pattern.compile(
             "(?:(?<=\\b[A-Za-z]-)|(?<![\\w.,/:\\-]))(\\d{3}[- ]\\d{3}|\\d{4,8})(?![\\w,/:\\-]|\\.\\d)");
 
-    static String otp(String body) {
-        if (body == null) return null;
+    static String otp(String text) {
+        if (text == null) return null;
+        String body = CreditParser.stripWarnings(text);   // "Never share your OTP" is not an OTP message
         Matcher w = OTP_WORD.matcher(body);
         if (!w.find()) return null;
         Matcher n = OTP_NUM.matcher(body);
