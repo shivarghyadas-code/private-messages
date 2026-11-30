@@ -60,6 +60,14 @@ final class Contacts {
         return name == null || name.isEmpty() ? pretty(number) : name;
     }
 
+    /** True if this number is saved in the phone's contacts. */
+    static boolean isSaved(Context c, String number) {
+        if (!looksLikePhone(number)) return false;
+        name(c, number);                        // fills the cache
+        String hit = CACHE.get(number);
+        return hit != null && !hit.isEmpty();
+    }
+
     static String pretty(String number) {
         String n = number.trim();
         Matcher m = DLT.matcher(n);

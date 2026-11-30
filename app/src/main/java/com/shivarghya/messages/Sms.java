@@ -37,6 +37,7 @@ final class Sms {
         int type, subId;
         boolean read;
         Bank.Info info;   // only for bank messages
+        Shield.Verdict shield;
         boolean incoming() { return type == Telephony.Sms.MESSAGE_TYPE_INBOX; }
     }
 
@@ -47,6 +48,7 @@ final class Sms {
         int unread, lastType;
         boolean bank;
         Bank.Info info;
+        Shield.Verdict shield;
     }
 
     private static final String[] PROJ = {
@@ -281,5 +283,48 @@ final class Sms {
         } catch (RuntimeException ignored) {
         }
         return out;
+    }
+
+    // ---- Power Shield ----
+
+    /** "Not fraud": put a blocked SMS back into the inbox with its original time. */
+    static boolean restore(Context c, String address, String body, long time, int subId) {
+        if (!isDefault(c)) return false;
+        ContentValues v = new ContentValues();
+        v.put(Telephony.Sms.ADDRESS, address);
+        v.put(Telephony.Sms.BODY, body);
+        v.put(Telephony.Sms.DATE, time);
+        v.put(Telephony.Sms.READ, 1);
+        v.put(Telephony.Sms.SEEN, 1);
+        v.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX);
+        if (subId >= 0) v.put(Telephony.Sms.SUBSCRIPTION_ID, subId);
+        try {
+            return c.getContentResolver().insert(Telephony.Sms.Inbox.CONTENT_URI, v) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Scan the whole inbox: move every fraud SMS out of it into Power Shield. Returns how many. */
+    static int scanForFraud(Context c) {
+        if (!isDefault(c)) return -1;
+        int moved = 0;
+        List<long[]> del = new ArrayList<>();
+        try (Cursor cur = c.getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
+                new String[]{Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
+                        Telephony.Sms.SUBSCRIPTION_ID}, null, null, Telephony.Sms.DEFAULT_SORT_ORDER)) {
+            if (cur == null) return 0;
+            while (cur.moveToNext()) {
+                String a = cur.getString(1), b = cur.getString(2);
+                Shield.Verdict v = Shield.check(c, a, b);
+                if (v.level != Shield.BLOCK) continue;
+                ShieldStore.add(c, a, b, cur.getLong(3), v.reason, cur.isNull(4) ? -1 : cur.getInt(4));
+                del.add(new long[]{cur.getLong(0)});
+            }
+        } catch (RuntimeException e) {
+            return 0;
+        }
+        for (long[] id : del) if (deleteMessage(c, id[0])) moved++;
+        return moved;
     }
 }

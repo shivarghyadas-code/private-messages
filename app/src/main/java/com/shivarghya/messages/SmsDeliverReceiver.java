@@ -39,6 +39,15 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         final PendingResult pending = goAsync();
         new Thread(() -> {
             try {
+                // 0. Power Shield: fraud SMS never reach the inbox.
+                if (Shield.on(app)) {
+                    Shield.Verdict v = Shield.check(app, sender, body);
+                    if (v.level == Shield.BLOCK) {
+                        ShieldStore.add(app, sender, body, System.currentTimeMillis(), v.reason, subId);
+                        Notif.blocked(app, v.reason, sender);
+                        return;
+                    }
+                }
                 // 1. Save to the inbox (a few milliseconds).
                 Uri saved = Sms.saveIncoming(app, sender, body, sentAt, subId, smsc);
                 // 2. Bank / company sender → tell UPI Voice right now, before anything else.

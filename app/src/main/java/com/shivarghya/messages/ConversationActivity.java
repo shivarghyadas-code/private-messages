@@ -264,6 +264,7 @@ public class ConversationActivity extends Activity {
             String name = a == null ? null : Contacts.name(app, a);
             boolean bank = a != null && Bank.isBank(a, m.isEmpty() ? "" : m.get(m.size() - 1).body);
             for (Sms.Msg x : m) {
+                if (x.incoming()) x.shield = Shield.check(app, x.address, x.body);
                 if (bank) x.info = Bank.info(x.body);                                   // amount + OTP
                 else if (x.incoming()) x.info = new Bank.Info("NONE", -1, Bank.otp(x.body)); // OTP only
             }
@@ -320,6 +321,12 @@ public class ConversationActivity extends Activity {
         b.setBackground(Ui.round(in ? Ui.WHITE : Ui.OUT_BUBBLE, dp(18)));
         b.setPadding(dp(14), dp(10), dp(14), dp(10));
 
+        if (m.shield != null && m.shield.level != Shield.OK) {
+            TextView w = Ui.bold(this, "⚠ Possible fraud: " + m.shield.reason
+                    + "\nNever pay, share OTP or install apps because of this message.", 15, Ui.RED);
+            w.setMaxWidth(maxBubble);
+            b.addView(w);
+        }
         String label = m.info == null ? null : m.info.label();
         if (label != null) {
             TextView l = Ui.bold(this, label, 19, m.info.color());

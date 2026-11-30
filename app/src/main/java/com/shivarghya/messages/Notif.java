@@ -18,8 +18,8 @@ import android.service.notification.StatusBarNotification;
 final class Notif {
     private Notif() {}
 
-    static final String CH_SMS = "sms", CH_BANK = "bank", CH_CALL = "calls";
-    static final String TAG_SMS = "sms", TAG_CALL = "call";
+    static final String CH_SMS = "sms", CH_BANK = "bank", CH_CALL = "calls", CH_SHIELD = "shield";
+    static final String TAG_SMS = "sms", TAG_CALL = "call", TAG_SHIELD = "shield";
 
     static void channels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -32,6 +32,10 @@ final class Notif {
         nm.createNotificationChannel(sms);
         nm.createNotificationChannel(bank);
         nm.createNotificationChannel(call);
+        NotificationChannel shield = new NotificationChannel(CH_SHIELD, "Power Shield (blocked fraud SMS)",
+                NotificationManager.IMPORTANCE_LOW);   // silent: a blocked scam should not disturb
+        shield.setShowBadge(false);
+        nm.createNotificationChannel(shield);
     }
 
     private static int flagsImmutable() {
@@ -53,6 +57,8 @@ final class Notif {
         String title = name;
         String label = bank || info.otp != null ? info.label() : null;
         if (label != null) title = label + "  ·  " + name;
+        Shield.Verdict sv = Shield.check(c, sender, body);
+        if (sv.level == Shield.WARN) title = "⚠ Possible fraud (" + sv.reason + ")  ·  " + name;
         int id = smsId(thread, sender);
 
         Intent open = new Intent(c, ConversationActivity.class)
@@ -93,6 +99,27 @@ final class Notif {
                 NotifActionReceiver.intent(c, NotifActionReceiver.READ, id, thread, sender, null), false));
         try {
             nm.notify(TAG_SMS, id, b.build());
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Quiet note: "Power Shield blocked a fake e-challan SMS". */
+    static void blocked(Context c, String reason, String sender) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        channels(c);
+        int n = ShieldStore.load(c).size();
+        Intent open = new Intent(c, ShieldActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Notification.Builder b = new Notification.Builder(c, CH_SHIELD)
+                .setSmallIcon(R.drawable.ic_stat_shield)
+                .setContentTitle("🛡 Power Shield blocked a fraud SMS")
+                .setContentText(reason + " · from " + sender)
+                .setSubText(n + " blocked")
+                .setAutoCancel(true)
+                .setColor(Ui.GREEN)
+                .setContentIntent(PendingIntent.getActivity(c, 7, open, flagsImmutable()));
+        try {
+            nm.notify(TAG_SHIELD, 1, b.build());
         } catch (RuntimeException ignored) {
         }
     }

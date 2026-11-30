@@ -81,6 +81,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Power Shield: blocked fraud SMS -->
+        <activity
+            android:name=".ShieldActivity"
+            android:exported="false"
+            android:label="Power Shield" />
+
         <!-- Incoming SMS, delivered only to the default SMS app -->
         <receiver
             android:name=".SmsDeliverReceiver"

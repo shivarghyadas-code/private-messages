@@ -75,5 +75,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.3.${{ github.run_number }}"
+          TAG="v1.4.${{ github.run_number }}"
           gh release create "$TAG" Private-Messages.apk --title "Private Messages $TAG" --notes "Install Private-Messages.apk" --latest

@@ -77,12 +77,19 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Ui.WHITE);
         bar.setPadding(dp(18), dp(12), dp(8), dp(12));
-        TextView title = Ui.bold(this, "Messages", 26, Ui.DARK);
+        TextView title = Ui.bold(this, "Messages", 24, Ui.DARK);
+        title.setSingleLine(true);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button nu = Ui.button(this, "＋  New", Ui.BLUE, Ui.WHITE);
         nu.setOnClickListener(v -> startActivity(new Intent(this, ConversationActivity.class)));
         bar.addView(nu);
+        Button shield = Ui.button(this, "🛡", Ui.WHITE, Ui.GREEN);
+        shield.setTextSize(20);
+        shield.setPadding(dp(8), 0, dp(8), 0);
+        shield.setOnClickListener(v -> startActivity(new Intent(this, ShieldActivity.class)));
+        bar.addView(shield);
         Button clear = Ui.button(this, "🗑", Ui.WHITE, Ui.DARK);
+        clear.setPadding(dp(8), 0, dp(8), 0);
         clear.setTextSize(20);
         clear.setOnClickListener(v -> clearMenu());
         bar.addView(clear);
@@ -363,6 +370,7 @@ public class MainActivity extends Activity {
                     else {
                         for (Sms.Conv c : Sms.conversations(app)) {
                             c.name = Contacts.name(app, c.address);
+                            if (c.lastType == Telephony.Sms.MESSAGE_TYPE_INBOX) c.shield = Shield.check(app, c.address, c.snippet);
                             r.rows.add(c);
                         }
                         r.empty = "No messages yet.";
@@ -492,6 +500,9 @@ public class MainActivity extends Activity {
         topLine(mid, name, unread, Ui.when(c.date), unread ? Ui.BLUE : Ui.GREY);
         String label = c.info == null ? null : c.info.label();
         if (label != null) mid.addView(Ui.bold(this, label, 16, c.info.color()));
+        if (c.shield != null && c.shield.level != Shield.OK) {
+            mid.addView(Ui.bold(this, "⚠ Possible fraud: " + c.shield.reason, 15, Ui.RED));
+        }
         String prefix = c.lastType == Telephony.Sms.MESSAGE_TYPE_INBOX ? "" :
                 c.lastType == Telephony.Sms.MESSAGE_TYPE_FAILED ? "⚠ Not sent: " : "You: ";
         TextView sn = Ui.text(this, prefix + (c.snippet == null ? "" : c.snippet.replace('\n', ' ')), 15,
